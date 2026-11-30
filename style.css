@@ -115,3 +115,6 @@ input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0}
 .traguardo{margin:10px 0 2px}.traguardo .r3{display:flex;justify-content:space-between;font-size:14px;margin-bottom:6px}
 .testa-destra{display:flex;align-items:center;gap:6px}
 .occhio-cifre{background:none;border:0;padding:6px;margin:0;color:var(--accento);display:flex;align-items:center;width:auto}
+.riq{align-items:center}.frecce{display:flex;gap:6px}
+.frecce button{width:40px;height:36px;border-radius:10px;border:1px solid var(--linea);background:var(--scheda2);color:var(--accento);font-size:18px;padding:0;margin:0}
+.frecce button:disabled{opacity:.3}

@@ -449,6 +449,12 @@ function schedaAttesa() {
   </div>`;
 }
 
+// Riquadri del riepilogo: l'ordine si cambia in Altro.
+const RIQUADRI = { totale: 'Valore totale e liquidità', andamento: 'Andamento nel tempo', vendite: 'Vendite', equilibrio: 'Equilibrio (grafico a torta)', attesa: 'Rendimento atteso', posizioni: 'Posizioni', costi: 'Costi annui' };
+function ordineRiquadri() {
+  const salvato = (stato.impostazioni.ordineRiquadri || []).filter(k => RIQUADRI[k]);
+  return [...salvato, ...Object.keys(RIQUADRI).filter(k => !salvato.includes(k))];
+}
 function vRiepilogo() {
   if (!stato.posizioni.length) return `
   <div class="scheda">
@@ -462,9 +468,8 @@ function vRiepilogo() {
     ? `<div class="scheda negativo piccolo">La somma degli obiettivi è ${num(r.sommaTarget, 1)}%, non 100%. Sistemala in Posizioni.</div>` : '';
   const senzaPrezzo = stato.posizioni.some(p => !(p.prezzo > 0) && (p.target > 0 || p.quote > 0))
     ? `<div class="scheda piccolo" style="color:var(--giallo)">Alcuni ETF non hanno il prezzo. Premi «Aggiorna prezzi» o scrivilo a mano in Posizioni.</div>` : '';
-  return `
-  ${avvisoTarget}${senzaPrezzo}
-  <div class="scheda">
+  const blocchi = {
+    totale: `  <div class="scheda">
     <div class="tenue piccolo">Valore totale</div>
     <div class="grande">${euro(r.totale)}</div>
     <div class="${segno(r.guadagno)}">${r.guadagno >= 0 ? '+' : ''}${euro(r.guadagno)} (${r.guadagno >= 0 ? '+' : ''}${pct(r.guadagnoPct, 2)}) <span class="tenue piccolo" style="font-weight:400">guadagno totale</span></div>
@@ -482,11 +487,12 @@ function vRiepilogo() {
     <button id="agg-prezzi" class="secondario">Aggiorna prezzi</button>
     <div class="tenue piccolo" style="text-align:center;margin-top:6px">${dataPrezzi()}</div>
   </div>
-  ${schedaAndamento()}
-  ${schedaVendite()}
-  ${schedaEquilibrio(r)}
-  ${schedaAttesa()}
-  <div class="scheda">
+`,
+    andamento: schedaAndamento(),
+    vendite: schedaVendite(),
+    equilibrio: schedaEquilibrio(r),
+    attesa: schedaAttesa(),
+    posizioni: `  <div class="scheda">
     <h2>Posizioni</h2>
     ${stato.posizioni.filter(p => p.quote > 0 || p.target > 0).map((p, i) => {
       const v = valorePos(p), c = caricoPos(p), g = v - c;
@@ -503,14 +509,17 @@ function vRiepilogo() {
     }).join('')}
   </div>
   <p class="tenue piccolo" style="text-align:center">Numero grande e barra: peso attuale · linea gialla: obiettivo<br>«Guadagno» è rispetto a quanto hai pagato · «dall'obiettivo» è la distanza dal peso previsto<br>Tocca un ETF per cambiare obiettivo, quote o venderlo</p>
-  <div class="scheda">
+`,
+    costi: `  <div class="scheda">
     <h2>Costi annui</h2>
     <div class="riga"><span>Bollo (${num(stato.impostazioni.bollo, 2)}%)</span><b>${euro(r.bollo)}</b></div>
     <div class="riga"><span>Costi degli ETF (TER)</span><b>${euro(r.ter)}</b></div>
     <div class="riga"><span>Altri costi</span><b>${euro(r.extra)}</b></div>
     <div class="riga"><span><b>Totale</b></span><b>${euro(r.costiAnnui)} <span class="tenue piccolo" style="font-weight:400">${pct(r.costiPct, 2)} del portafoglio</span></b></div>
     <p class="tenue piccolo">Altri costi e bollo si cambiano in Altro.</p>
-  </div>`;
+  </div>`
+  };
+  return avvisoTarget + senzaPrezzo + ordineRiquadri().map(k => blocchi[k] || '').join('');
 }
 function aRiepilogo() {
   const ve = $('#vendite-elenco'); if (ve) ve.onclick = () => { stato.impostazioni.venditeAperte = !stato.impostazioni.venditeAperte; salva(); disegna(); };
@@ -858,6 +867,11 @@ function vAltro() {
     <p class="tenue piccolo">Totale altri costi: ${euro(imp.costiExtra.reduce((s, c) => s + (c.importo || 0) * (c.frequenza === 'mese' ? 12 : 1), 0))} l'anno. Entrano nei costi annui e nella simulazione.</p>
   </div>
   <div class="scheda">
+    <h2>Ordine dei riquadri nel riepilogo</h2>
+    ${ordineRiquadri().map((k, i, l) => `<div class="riga riq"><span>${RIQUADRI[k]}</span><span class="frecce"><button class="riq-su" data-i="${i}" aria-label="Sposta su" ${i === 0 ? 'disabled' : ''}>↑</button><button class="riq-giu" data-i="${i}" aria-label="Sposta giù" ${i === l.length - 1 ? 'disabled' : ''}>↓</button></span></div>`).join('')}
+    <a href="#" id="riq-reset" class="piccolo" style="color:var(--tenue)">rimetti l'ordine di partenza</a>
+  </div>
+  <div class="scheda">
     <h2>Storico degli ordini</h2>
     ${schedaOrdini()}
     <button id="importa-ordini" class="secondario">Carica gli ordini da file</button>
@@ -907,6 +921,10 @@ function schedaOrdini() {
     <a href="#" id="togli-ordini" class="piccolo" style="color:var(--tenue)">togli lo storico degli ordini</a>`;
 }
 function aAltro() {
+  const sposta = (i, d) => { const o = ordineRiquadri(); [o[i], o[i + d]] = [o[i + d], o[i]]; stato.impostazioni.ordineRiquadri = o; salva(); disegna(); };
+  document.querySelectorAll('.riq-su').forEach(b => b.onclick = () => sposta(+b.dataset.i, -1));
+  document.querySelectorAll('.riq-giu').forEach(b => b.onclick = () => sposta(+b.dataset.i, 1));
+  $('#riq-reset').onclick = e => { e.preventDefault(); delete stato.impostazioni.ordineRiquadri; salva(); disegna(); };
   let tolti = false;
   $('#b-versati').onclick = () => { tolti = false; $('#b-versati').classList.add('attivo'); $('#b-tolti').classList.remove('attivo'); };
   $('#b-tolti').onclick = () => { tolti = true; $('#b-tolti').classList.add('attivo'); $('#b-versati').classList.remove('attivo'); };
