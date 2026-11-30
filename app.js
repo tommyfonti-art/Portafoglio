@@ -152,6 +152,7 @@ async function aggiornaPrezzi(bottone) {
   // la data in alto è quella dei prezzi presi adesso da Borsa Italiana; quelli vecchi vengono segnati a parte
   if (quando) stato.prezziAggiornati = quando;
   if (quando && !prezziVecchi().length) registraFoto();
+  festeggiaTraguardo();
   salva(); disegna();
   const vecchi = prezziVecchi().map(p => p.nome + ' (' + dataCorta(p.prezzoData) + ')');
   if (!quando) avviso('Borsa Italiana non risponde: restano i prezzi di prima. Controlla la connessione e riprova.', 5000);
@@ -182,6 +183,15 @@ function aggiungiBonifico(d, e) {
   if (!Array.isArray(stato.bonifici)) stato.bonifici = [];
   stato.bonifici.push({ d, e });
   stato.bonifici.sort((x, y) => x.d.localeCompare(y.d));
+}
+
+function festeggiaTraguardo() {
+  const TR = [20000, 25000, 30000, 40000, 50000, 75000, 100000, 150000, 200000, 250000, 300000, 400000, 500000, 750000, 1000000];
+  const v = stato.posizioni.reduce((t, p) => t + valorePos(p), 0) + ((stato.bonifici || []).length ? stato.liquidita || 0 : 0);
+  const raggiunto = TR.filter(t => t <= v).pop() || 0;
+  const prima = stato.impostazioni.traguardo;
+  if (prima == null) { stato.impostazioni.traguardo = raggiunto; return; }
+  if (raggiunto > prima) { stato.impostazioni.traguardo = raggiunto; setTimeout(() => avviso('★ Traguardo raggiunto: ' + euro(raggiunto, 0) + '! Complimenti!', 6000), 2800); }
 }
 
 // ---------- Viste ----------
@@ -323,7 +333,12 @@ function schedaAndamento() {
   let pt = r.punti;
   if (per === 'anno') { const lim = giorno(oggi) - 365; const f = r.punti.filter(p => p.g >= lim); if (f.length >= 2) pt = f; }
   const W = 340, H = 190, ml = 46, mr = 8, mt = 10, mb = 24;
-  const alto = Math.max(...pt.map(p => Math.max(p.v, p.m)), 1);
+  // Traguardi: 20, 25, 30, 40, 50 mila, poi 75, 100 mila e così via
+  const TRAGUARDI = [20000, 25000, 30000, 40000, 50000, 75000, 100000, 150000, 200000, 250000, 300000, 400000, 500000, 750000, 1000000];
+  const valoreAdesso = r.punti[r.punti.length - 1].v;
+  const prossimo = TRAGUARDI.find(t => t > valoreAdesso);
+  const massimo = Math.max(...pt.map(p => Math.max(p.v, p.m)), 1);
+  const alto = prossimo && prossimo <= massimo * 1.3 ? prossimo : massimo;
   const basso = per === 'anno' ? Math.min(...pt.map(p => Math.min(p.v, p.m))) * 0.95 : 0;
   const passo = (() => { const g = (alto - basso) / 4, e = Math.pow(10, Math.floor(Math.log10(g))), f = g / e; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * e; })();
   const y0 = Math.floor(basso / passo) * passo, y1 = Math.ceil(alto / passo) * passo;
@@ -346,13 +361,29 @@ function schedaAndamento() {
     asse += `<text x="${X(g).toFixed(1)}" y="${H - 6}" text-anchor="middle" class="gr-et">${tick === 12 ? a : mesi[m] + ' ' + String(a).slice(2)}</text>`;
   }
   const ult = pt[pt.length - 1], gain = ult.v - ult.m;
+  // stelle dove il valore ha superato un traguardo per la prima volta
+  const stella = (x, y, r1) => { let d = ''; for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r1 * 0.45 : r1; d += (i ? 'L' : 'M') + (x + rr * Math.cos(a)).toFixed(1) + ' ' + (y + rr * Math.sin(a)).toFixed(1); } return d + 'Z'; };
+  let stelle = '';
+  for (const t of TRAGUARDI) {
+    const i = pt.findIndex(p => p.v >= t);
+    if (i < 0) break;
+    const a = pt[i - 1], b = pt[i];
+    const g = a && b.v !== a.v ? a.g + (t - a.v) / (b.v - a.v) * (b.g - a.g) : b.g;
+    stelle += `<path d="${stella(X(g), Y(t), 8)}" class="gr-stella"/><text x="${Math.min(X(g), W - mr).toFixed(1)}" y="${(Y(t) + (X(g) > W - 40 ? 22 : -12)).toFixed(1)}" text-anchor="${X(g) > W - 40 ? 'end' : 'middle'}" class="gr-et-stella">${t / 1000} mila</text>`;
+  }
+  const lineaProssimo = prossimo && prossimo <= alto ? `<line x1="${ml}" x2="${W - mr}" y1="${Y(prossimo).toFixed(1)}" y2="${Y(prossimo).toFixed(1)}" class="gr-traguardo"/><text x="${W - mr}" y="${(Y(prossimo) - 4).toFixed(1)}" text-anchor="end" class="gr-et-stella">traguardo ${prossimo / 1000} mila</text>` : '';
+  const giaRaggiunti = TRAGUARDI.filter(t => t <= valoreAdesso);
+  const pezzoTraguardo = prossimo ? (() => { const prima = giaRaggiunti.length ? giaRaggiunti[giaRaggiunti.length - 1] : 0, f = Math.min(1, Math.max(0, (valoreAdesso - prima) / (prossimo - prima)));
+    return `<div class="traguardo"><div class="r3"><span>Prossimo traguardo: <b>${euro(prossimo, 0)}</b></span><span class="tenue">mancano ${euro(prossimo - valoreAdesso, 0)}</span></div><div class="barra3"><div style="width:${(f * 100).toFixed(1)}%;background:var(--giallo)"></div></div>${giaRaggiunti.length ? `<div class="tenue piccolo">Traguardi raggiunti: ${giaRaggiunti.map(t => '★ ' + t / 1000 + ' mila').join(' · ')}</div>` : ''}</div>`; })() : '';
   const vers = (stato.bonifici || []).reduce((t, b) => t + Math.max(b.e, 0), 0), tolti = -(stato.bonifici || []).reduce((t, b) => t + Math.min(b.e, 0), 0);
   return `<div class="scheda">
     <h2>Andamento nel tempo</h2>
     <svg viewBox="0 0 ${W} ${H}" class="grafico" role="img" aria-label="Valore degli ETF e soldi messi nel tempo">${griglia}${asse}
       <path d="${linea('m')}" fill="none" class="gr-messi"/>
-      <path d="${linea('v')}" fill="none" class="gr-valore"/></svg>
+      ${lineaProssimo}
+      <path d="${linea('v')}" fill="none" class="gr-valore"/>${stelle}</svg>
     <div class="gr-legenda"><span><i style="background:var(--accento)"></i>${r.conBonifici ? 'Valore (ETF e liquidità)' : 'Valore degli ETF'}</span><span><i style="background:var(--tenue)"></i>Soldi messi di tasca tua</span></div>
+    ${pezzoTraguardo}
     <div class="scelta2"><button data-per="tutto" class="${per === 'tutto' ? 'attivo' : ''}">Da sempre</button><button data-per="anno" class="${per === 'anno' ? 'attivo' : ''}">Ultimo anno</button></div>
     ${r.conBonifici ? `
     <div class="riga"><span>Versati su Directa</span><b>${euro(vers, 0)}</b></div>
@@ -942,7 +973,7 @@ function aAltro() {
 // ---------- Avvio ----------
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => { vista = b.dataset.vista; window.scrollTo(0, 0); disegna(); });
 
-function mostraApp() { $('#accesso').classList.add('nascosto'); $('#app').classList.remove('nascosto'); disegna(); }
+function mostraApp() { if (stato.impostazioni.traguardo == null && stato.posizioni.length) festeggiaTraguardo(); $('#accesso').classList.add('nascosto'); $('#app').classList.remove('nascosto'); disegna(); }
 
 async function avvia() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
