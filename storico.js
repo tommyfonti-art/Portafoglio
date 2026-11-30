@@ -57,7 +57,36 @@ function costruisciPrezzi(ordini, prezziOggi, gOggi) {
 
 // Serie per il grafico: valore degli ETF e soldi messi (acquisti meno vendite), con la data.
 // prezziOggi: { SIGLA: prezzo }, valoreOggi: valore vero di adesso, foto: [{ d, v, c }] salvate a ogni aggiornamento.
-export function serieAndamento({ ordini = [], foto = [], valoreOggi = 0, prezziOggi = {}, oggi }) {
+// Con i bonifici: «soldi messi» = versati meno tolti, e il valore comprende anche la liquidità su Directa
+// (nel passato stimata come versati meno acquisti netti, oggi quella vera).
+export function serieAndamento({ ordini = [], foto = [], valoreOggi = 0, prezziOggi = {}, oggi, bonifici = [], liquiditaOggi = 0 }) {
+  const r = serieSoloEtf({ ordini, foto, valoreOggi, prezziOggi, oggi });
+  if (!bonifici.length || !r.punti.length) return { ...r, conBonifici: false };
+  const bon = bonifici.map(b => ({ g: giorno(b.d), e: b.e })).sort((a, b) => a.g - b.g);
+  const versati = g => bon.reduce((t, b) => t + (b.g <= g ? b.e : 0), 0);
+  const ultimo = r.punti.length - 1;
+  r.punti = r.punti.map((p, i) => {
+    const ver = versati(p.g);
+    const liq = i === ultimo ? liquiditaOggi : Math.max(0, ver - p.m);
+    return { ...p, v: p.v + liq, m: ver };
+  });
+  return { ...r, conBonifici: true };
+}
+
+// Legge il file dei bonifici: una riga per bonifico, «2024-05-14;400» (versamento) o «2024-05-23;-195» (prelievo verso la banca).
+export function leggiBonifici(testo) {
+  const bonifici = [];
+  for (const riga of String(testo).split(/\r?\n/)) {
+    const r = riga.trim();
+    if (!/^\d{4}-\d{2}-\d{2}/.test(r)) continue;
+    const [d, imp] = r.split(/[;\t]/);
+    const e = parseFloat(String(imp).replace(',', '.'));
+    if (e) bonifici.push({ d: d.slice(0, 10), e });
+  }
+  return bonifici.sort((a, b) => a.d.localeCompare(b.d));
+}
+
+function serieSoloEtf({ ordini = [], foto = [], valoreOggi = 0, prezziOggi = {}, oggi }) {
   const gOggi = giorno(oggi);
   const punti = [];
   if (ordini.length) {

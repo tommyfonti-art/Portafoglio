@@ -1,6 +1,6 @@
 import { firebaseConfig } from './firebase-config.js';
 import { riepilogo, calcolaAcquisti, nuovoPmc, simula, valorePos, caricoPos, CLASSI, PERCENTILI } from './calcoli.js';
-import { leggiOrdini, serieAndamento, controlloQuote, venditeDaOrdini, giorno, dataDa } from './storico.js';
+import { leggiOrdini, leggiBonifici, serieAndamento, controlloQuote, venditeDaOrdini, giorno, dataDa } from './storico.js';
 
 // ---------- Dati di partenza (modificabili tutti dal sito) ----------
 function classeDi(id) {
@@ -18,6 +18,7 @@ const statoVuoto = () => ({
   liquidita: 0,
   storico: [],
   ordini: [],
+  bonifici: [],
   foto: [],
   impostazioni: { bollo: 0.2, anni: 30, versamentoMensile: 0, simulazioni: 3000, commissione: 0, inflazione: 2, versamentoCresce: false, ribilanciamento: 'versamenti', percentile: 50, costiExtra: [], aggiornato30: true, toltoQS5L: true },
   ultimaSim: null,
@@ -304,7 +305,7 @@ function schedaAndamento() {
   const prezziOggi = {};
   for (const p of stato.posizioni) if (p.prezzo > 0) prezziOggi[(p.nome || '').toUpperCase()] = p.prezzo;
   const valoreOggi = stato.posizioni.reduce((t, p) => t + valorePos(p), 0);
-  const r = serieAndamento({ ordini: stato.ordini || [], foto: stato.foto || [], valoreOggi, prezziOggi, oggi });
+  const r = serieAndamento({ ordini: stato.ordini || [], foto: stato.foto || [], valoreOggi, prezziOggi, oggi, bonifici: stato.bonifici || [], liquiditaOggi: stato.liquidita || 0 });
   if (r.punti.length < 2) return '';
   const per = stato.impostazioni.graficoPeriodo || 'tutto';
   let pt = r.punti;
@@ -333,16 +334,25 @@ function schedaAndamento() {
     asse += `<text x="${X(g).toFixed(1)}" y="${H - 6}" text-anchor="middle" class="gr-et">${tick === 12 ? a : mesi[m] + ' ' + String(a).slice(2)}</text>`;
   }
   const ult = pt[pt.length - 1], gain = ult.v - ult.m;
+  const vers = (stato.bonifici || []).reduce((t, b) => t + Math.max(b.e, 0), 0), tolti = -(stato.bonifici || []).reduce((t, b) => t + Math.min(b.e, 0), 0);
   return `<div class="scheda">
     <h2>Andamento nel tempo</h2>
     <svg viewBox="0 0 ${W} ${H}" class="grafico" role="img" aria-label="Valore degli ETF e soldi messi nel tempo">${griglia}${asse}
       <path d="${linea('m')}" fill="none" class="gr-messi"/>
       <path d="${linea('v')}" fill="none" class="gr-valore"/></svg>
-    <div class="gr-legenda"><span><i style="background:var(--accento)"></i>Valore degli ETF</span><span><i style="background:var(--tenue)"></i>Soldi messi</span></div>
+    <div class="gr-legenda"><span><i style="background:var(--accento)"></i>${r.conBonifici ? 'Valore (ETF e liquidità)' : 'Valore degli ETF'}</span><span><i style="background:var(--tenue)"></i>Soldi messi di tasca tua</span></div>
     <div class="scelta2"><button data-per="tutto" class="${per === 'tutto' ? 'attivo' : ''}">Da sempre</button><button data-per="anno" class="${per === 'anno' ? 'attivo' : ''}">Ultimo anno</button></div>
+    ${r.conBonifici ? `
+    <div class="riga"><span>Versati su Directa</span><b>${euro(vers, 0)}</b></div>
+    <div class="riga"><span>Tolti e tornati in banca</span><b>${euro(tolti, 0)}</b></div>
+    <div class="riga"><span>Soldi messi di tasca tua</span><b>${euro(ult.m, 0)}</b></div>
+    <div class="riga"><span>Valore oggi (ETF e liquidità)</span><b>${euro(ult.v, 0)}</b></div>
+    <div class="riga"><span><b>Guadagno vero</b></span><b class="${segno(gain)}">${gain >= 0 ? '+' : ''}${euro(gain, 0)}</b></div>
+    <p class="tenue piccolo">Già tolte le tasse e i costi pagati. La liquidità è quella scritta in alto: tienila uguale a Directa.</p>` : `
     <div class="riga"><span>Soldi messi di tasca tua (acquisti meno vendite)</span><b>${euro(ult.m, 0)}</b></div>
     <div class="riga"><span>Valore degli ETF oggi</span><b>${euro(ult.v, 0)}</b></div>
     <div class="riga"><span>Differenza</span><b class="${segno(gain)}">${gain >= 0 ? '+' : ''}${euro(gain, 0)}</b></div>
+    <p class="tenue piccolo">Per il guadagno vero carica i bonifici in Altro.</p>`}
     ${r.stimato ? '<p class="tenue piccolo">Fino a oggi i valori sono una stima: tra un acquisto e l\'altro i prezzi sono ricostruiti dai tuoi ordini. Da ora ogni «Aggiorna prezzi» salva il valore vero del giorno.</p>' : ''}
   </div>`;
 }
@@ -367,6 +377,7 @@ function schedaVendite() {
     <div class="riga"><span>Incassato vendendo</span><b>${euro(inc, 0)}</b></div>
     <div class="riga"><span>Guadagno sulle vendite</span><b class="${segno(gua)}">${gua >= 0 ? '+' : ''}${euro(gua, 0)}</b></div>
     <div class="riga"><span>Tasse pagate (stima)</span><b class="negativo">${euro(tas, 0)}</b></div>
+    ${(stato.bonifici || []).length ? (() => { const t = -(stato.bonifici).reduce((s, b) => s + Math.min(b.e, 0), 0); return `<div class="riga"><span>Tolti e tornati in banca</span><b>${euro(t, 0)}</b></div><div class="riga"><span>Rimasti su Directa e ricomprati</span><b>${euro(Math.max(inc - t, 0), 0)}</b></div>`; })() : ''}
     <div class="riga"><span>Guadagno netto incassato</span><b class="${segno(gua - tas)}">${gua - tas >= 0 ? '+' : ''}${euro(gua - tas, 0)}</b></div>
     ${zainetto > 0.5 ? `<div class="riga"><span>Perdite da recuperare (zainetto)</span><b>${euro(zainetto, 0)}</b></div>` : ''}
     <button id="vendite-elenco" class="secondario">${aperta ? 'Nascondi' : 'Mostra'} le ${vendite.length} vendite</button>
@@ -808,6 +819,16 @@ function vAltro() {
     <p class="tenue piccolo">Serve per il grafico dell'andamento. Il file ha una riga per ordine: data, sigla, A o V (acquisto o vendita), quote, prezzo.</p>
   </div>
   <div class="scheda">
+    <h2>Bonifici</h2>
+    ${(stato.bonifici || []).length ? (() => { const b = stato.bonifici, v = b.reduce((t, x) => t + Math.max(x.e, 0), 0), t = -b.reduce((s, x) => s + Math.min(x.e, 0), 0);
+      return `<p class="piccolo">${b.length} bonifici, dal ${new Date(b[0].d).toLocaleDateString('it-IT')} al ${new Date(b[b.length - 1].d).toLocaleDateString('it-IT')}.</p>
+      <div class="riga"><span>Versati su Directa</span><b>${euro(v, 0)}</b></div><div class="riga"><span>Tolti verso la banca</span><b>${euro(t, 0)}</b></div><div class="riga"><span>Soldi tuoi dentro</span><b>${euro(v - t, 0)}</b></div>
+      <a href="#" id="togli-bonifici" class="piccolo" style="color:var(--tenue)">togli i bonifici</a>`; })() : '<p class="tenue piccolo">Nessun bonifico caricato.</p>'}
+    <button id="importa-bonifici" class="secondario">Carica i bonifici da file</button>
+    <input id="file-bonifici" type="file" accept=".csv,.txt,text/csv,text/plain" class="nascosto">
+    <p class="tenue piccolo">Servono per il guadagno vero. Una riga per bonifico: data e importo, con il meno per i soldi tolti. Quando fai un nuovo bonifico, aggiungilo al file e ricaricalo.</p>
+  </div>
+  <div class="scheda">
     <h2>Copia di sicurezza</h2>
     <button id="esporta" class="secondario">Scarica i dati</button>
     <button id="importa" class="secondario">Carica dati da file</button>
@@ -832,6 +853,15 @@ function schedaOrdini() {
     <a href="#" id="togli-ordini" class="piccolo" style="color:var(--tenue)">togli lo storico degli ordini</a>`;
 }
 function aAltro() {
+  $('#importa-bonifici').onclick = () => $('#file-bonifici').click();
+  $('#file-bonifici').onchange = async e => {
+    try {
+      const b = leggiBonifici(await e.target.files[0].text());
+      if (!b.length) { avviso('Nel file non trovo bonifici'); return; }
+      stato.bonifici = b; salva(); disegna(); avviso(`Caricati ${b.length} bonifici`);
+    } catch { avviso('File non valido'); }
+  };
+  const tb = $('#togli-bonifici'); if (tb) tb.onclick = e => { e.preventDefault(); if (!confirm('Togliere i bonifici?')) return; stato.bonifici = []; salva(); disegna(); };
   $('#importa-ordini').onclick = () => $('#file-ordini').click();
   $('#file-ordini').onchange = async e => {
     try {
