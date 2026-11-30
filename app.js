@@ -172,6 +172,18 @@ function registraFoto() {
   stato.foto.sort((a, b) => a.d.localeCompare(b.d));
 }
 
+// Da oggi acquisti, vendite e bonifici si registrano nell'app: niente più file da modificare.
+function aggiungiOrdine(nome, tipo, quote, prezzo) {
+  if (!Array.isArray(stato.ordini)) stato.ordini = [];
+  stato.ordini.push({ d: new Date().toLocaleDateString('sv-SE'), s: (nome || '').toUpperCase(), t: tipo, n: quote, p: prezzo > 0 ? prezzo : null });
+  stato.ordini.sort((x, y) => x.d.localeCompare(y.d));
+}
+function aggiungiBonifico(d, e) {
+  if (!Array.isArray(stato.bonifici)) stato.bonifici = [];
+  stato.bonifici.push({ d, e });
+  stato.bonifici.sort((x, y) => x.d.localeCompare(y.d));
+}
+
 // ---------- Viste ----------
 function disegna() {
   const titoli = { riepilogo: 'Riepilogo', versamento: 'Versamento', posizioni: 'Posizioni', simulazione: 'Simulazione', altro: 'Altro' };
@@ -361,13 +373,6 @@ function schedaVendite() {
   const ord = stato.ordini || [];
   const aliq = {}; for (const p of stato.posizioni) aliq[(p.nome || '').toUpperCase()] = p.aliquota;
   const { vendite, zainetto } = venditeDaOrdini(ord, aliq);
-  const ultimo = ord.length ? ord[ord.length - 1].d : '';
-  for (const v of stato.storico || []) {
-    if (v.tipo !== 'vendita') continue;
-    const d = new Date(v.data).toLocaleDateString('sv-SE');
-    if (d <= ultimo) continue;
-    vendite.push({ d, s: (v.nome || '').toUpperCase(), n: v.quote, p: v.prezzo, stimato: false, incasso: v.quote * v.prezzo, guadagno: v.guadagno || 0, tasse: v.tasse || 0 });
-  }
   if (!vendite.length) return '';
   const tot = k => vendite.reduce((t, v) => t + v[k], 0);
   const inc = tot('incasso'), gua = tot('guadagno'), tas = tot('tasse');
@@ -559,7 +564,9 @@ function aVersamento() {
       p.quote += r.quote;
       spesa += r.quote * p.prezzo + comm;
       acquisti.push({ id: p.id, nome: p.nome, quote: r.quote, prezzo: p.prezzo });
+      aggiungiOrdine(p.nome, 'A', r.quote, p.prezzo);
     }
+    if (versamento > 0) aggiungiBonifico(new Date().toLocaleDateString('sv-SE'), versamento);
     const disponibile = versamento + (usaLiq ? stato.liquidita : 0);
     stato.liquidita = (usaLiq ? 0 : stato.liquidita) + (disponibile - spesa);
     if (stato.liquidita < 0.005 && stato.liquidita > -0.005) stato.liquidita = 0;
@@ -678,6 +685,7 @@ function aPosizioni() {
       p.quote -= q;
       if (p.quote <= 0) { p.quote = 0; p.pmc = 0; }
       stato.liquidita += netto;
+      aggiungiOrdine(p.nome, 'V', q, pr);
       stato.storico.unshift({ tipo: 'vendita', data: new Date().toISOString(), nome: p.nome, quote: q, prezzo: pr, commissione: comm, tasse, netto, guadagno, valoreDopo: riepilogo(stato).totale });
       salva(); avviso('Vendita registrata: ' + euro(netto) + ' in liquidità', 3500); disegna();
     };
@@ -824,9 +832,17 @@ function vAltro() {
       return `<p class="piccolo">${b.length} bonifici, dal ${new Date(b[0].d).toLocaleDateString('it-IT')} al ${new Date(b[b.length - 1].d).toLocaleDateString('it-IT')}.</p>
       <div class="riga"><span>Versati su Directa</span><b>${euro(v, 0)}</b></div><div class="riga"><span>Tolti verso la banca</span><b>${euro(t, 0)}</b></div><div class="riga"><span>Soldi tuoi dentro</span><b>${euro(v - t, 0)}</b></div>
       <a href="#" id="togli-bonifici" class="piccolo" style="color:var(--tenue)">togli i bonifici</a>`; })() : '<p class="tenue piccolo">Nessun bonifico caricato.</p>'}
+    <h2 style="margin-top:14px">Aggiungi bonifico</h2>
+    <div class="modifica" style="grid-template-columns:1fr 1fr">
+      <div><label>Data</label><input id="b-data" type="date" value="${new Date().toLocaleDateString('sv-SE')}"></div>
+      <div><label>Euro</label><input id="b-importo" inputmode="decimal" placeholder="600"></div>
+    </div>
+    <div class="scelta2"><button id="b-versati" class="attivo">Versati su Directa</button><button id="b-tolti">Tolti verso la banca</button></div>
+    <button id="b-salva" class="primario">Salva bonifico</button>
+    ${(stato.bonifici || []).length ? `<div class="tenue piccolo" style="margin-top:10px">Ultimi bonifici</div>` + stato.bonifici.slice(-5).reverse().map(b => `<div class="riga"><span>${new Date(b.d).toLocaleDateString('it-IT')}</span><span><b class="${b.e > 0 ? 'positivo' : 'negativo'}">${b.e > 0 ? '+' : '−'}${euro(Math.abs(b.e), 0)}</b> <a href="#" class="b-togli piccolo" data-d="${b.d}" data-e="${b.e}" style="color:var(--tenue)">togli</a></span></div>`).join('') : ''}
     <button id="importa-bonifici" class="secondario">Carica i bonifici da file</button>
     <input id="file-bonifici" type="file" accept=".csv,.txt,text/csv,text/plain" class="nascosto">
-    <p class="tenue piccolo">Servono per il guadagno vero. Una riga per bonifico: data e importo, con il meno per i soldi tolti. Quando fai un nuovo bonifico, aggiungilo al file e ricaricalo.</p>
+    <p class="tenue piccolo">Servono per il guadagno vero. Il versamento fatto dalla pagina Versamento viene già segnato da solo: qui aggiungi solo gli altri bonifici. La liquidità si aggiorna da sola.</p>
   </div>
   <div class="scheda">
     <h2>Copia di sicurezza</h2>
@@ -853,6 +869,24 @@ function schedaOrdini() {
     <a href="#" id="togli-ordini" class="piccolo" style="color:var(--tenue)">togli lo storico degli ordini</a>`;
 }
 function aAltro() {
+  let tolti = false;
+  $('#b-versati').onclick = () => { tolti = false; $('#b-versati').classList.add('attivo'); $('#b-tolti').classList.remove('attivo'); };
+  $('#b-tolti').onclick = () => { tolti = true; $('#b-tolti').classList.add('attivo'); $('#b-versati').classList.remove('attivo'); };
+  $('#b-salva').onclick = () => {
+    const d = $('#b-data').value, imp = leggiNum($('#b-importo').value);
+    if (!d || !(imp > 0)) { avviso('Scrivi data e importo'); return; }
+    const e = tolti ? -imp : imp;
+    aggiungiBonifico(d, e);
+    stato.liquidita = Math.max(0, (stato.liquidita || 0) + e);
+    salva(); avviso((tolti ? 'Tolti ' : 'Versati ') + euro(imp) + ' · liquidità ' + euro(stato.liquidita), 3500); disegna();
+  };
+  document.querySelectorAll('.b-togli').forEach(x => x.onclick = ev => {
+    ev.preventDefault();
+    if (!confirm('Togliere questo bonifico? La liquidità torna come prima.')) return;
+    const i = stato.bonifici.findIndex(b => b.d === x.dataset.d && b.e === +x.dataset.e);
+    if (i >= 0) { stato.liquidita = Math.max(0, (stato.liquidita || 0) - stato.bonifici[i].e); stato.bonifici.splice(i, 1); }
+    salva(); disegna();
+  });
   $('#importa-bonifici').onclick = () => $('#file-bonifici').click();
   $('#file-bonifici').onchange = async e => {
     try {
