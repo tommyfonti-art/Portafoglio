@@ -1,0 +1,115 @@
+// Andamento nel tempo: si ricostruisce dagli ordini di Directa (data, sigla, acquisto o vendita, quote, prezzo).
+// Tra un acquisto e l'altro il prezzo di ogni ETF è ricavato dai prezzi degli ordini: è una stima.
+// Dal giorno in cui si preme «Aggiorna prezzi» si usano invece i valori veri, salvati ogni giorno.
+
+export const giorno = s => Math.round(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) / 86400000);
+export const dataDa = g => new Date(g * 86400000).toISOString().slice(0, 10);
+
+// Legge il file degli ordini: una riga per ordine, «2024-05-15;MWRD;A;4;115.86» (A = acquisto, V = vendita).
+// Il prezzo può mancare (ordini «a mercato»): si stima dagli altri ordini della stessa sigla.
+export function leggiOrdini(testo) {
+  const ordini = [], scartate = [];
+  for (const riga of String(testo).split(/\r?\n/)) {
+    const r = riga.trim();
+    if (!/^\d{4}-\d{2}-\d{2}/.test(r)) continue;
+    const [d, sigla, tipo, n, p] = r.split(/[;\t]/).map(x => (x ?? '').trim());
+    const q = parseFloat(String(n).replace(',', '.'));
+    const pr = p ? parseFloat(p.replace(',', '.')) : null;
+    if (!sigla || !/^[AV]$/i.test(tipo) || !(q > 0)) { scartate.push(r); continue; }
+    ordini.push({ d: d.slice(0, 10), s: sigla.toUpperCase(), t: tipo.toUpperCase(), n: q, p: pr > 0 ? pr : null });
+  }
+  ordini.sort((a, b) => a.d.localeCompare(b.d));
+  return { ordini, scartate };
+}
+
+// Prezzo di una sigla in un giorno, tra i prezzi noti (retta tra un ordine e il successivo).
+function prezzoAl(serie, g) {
+  if (!serie?.length) return null;
+  if (g <= serie[0].g) return serie[0].p;
+  const ult = serie[serie.length - 1];
+  if (g >= ult.g) return ult.p;
+  for (let i = 0; i < serie.length - 1; i++) {
+    const a = serie[i], b = serie[i + 1];
+    if (g >= a.g && g <= b.g) return b.g === a.g ? b.p : a.p + (b.p - a.p) * (g - a.g) / (b.g - a.g);
+  }
+  return ult.p;
+}
+
+function costruisciPrezzi(ordini, prezziOggi, gOggi) {
+  const per = {};
+  for (const o of ordini) if (o.p > 0) (per[o.s] ||= []).push({ g: giorno(o.d), p: o.p, o });
+  const anomali = new Set(), serie = {};
+  for (const [s, v] of Object.entries(per)) {
+    v.sort((a, b) => a.g - b.g);
+    serie[s] = [];
+    v.forEach((x, i) => {
+      const vicini = [v[i - 1], v[i + 1]].filter(Boolean).map(y => y.p);
+      // un prezzo molto diverso da quelli prima e dopo è quasi certamente un errore di lettura: non si usa
+      if (vicini.length && vicini.every(p => Math.abs(x.p / p - 1) > 0.5)) anomali.add(x.o);
+      else serie[s].push({ g: x.g, p: x.p });
+    });
+  }
+  for (const [s, p] of Object.entries(prezziOggi || {})) {
+    if (p > 0 && serie[s]) { serie[s].push({ g: gOggi, p }); serie[s].sort((a, b) => a.g - b.g); }
+  }
+  return { serie, anomali };
+}
+
+// Serie per il grafico: valore degli ETF e soldi messi (acquisti meno vendite), con la data.
+// prezziOggi: { SIGLA: prezzo }, valoreOggi: valore vero di adesso, foto: [{ d, v, c }] salvate a ogni aggiornamento.
+export function serieAndamento({ ordini = [], foto = [], valoreOggi = 0, prezziOggi = {}, oggi }) {
+  const gOggi = giorno(oggi);
+  const punti = [];
+  if (ordini.length) {
+    const { serie, anomali } = costruisciPrezzi(ordini, prezziOggi, gOggi);
+    const eventi = ordini.map(o => {
+      const g = giorno(o.d);
+      const p = o.p > 0 && !anomali.has(o) ? o.p : (prezzoAl(serie[o.s], g) ?? 0);
+      return { g, s: o.s, dq: o.t === 'A' ? o.n : -o.n, dc: (o.t === 'A' ? 1 : -1) * o.n * p };
+    });
+    const stato = g => {
+      const q = {}; let m = 0;
+      for (const e of eventi) { if (e.g > g) break; q[e.s] = (q[e.s] || 0) + e.dq; m += e.dc; }
+      return { q, m };
+    };
+    const valoreAl = (g, q) => Object.entries(q).reduce((t, [s, n]) => t + (Math.abs(n) > 1e-9 ? n * (prezzoAl(serie[s], g) ?? 0) : 0), 0);
+    const g0 = eventi[0].g;
+    const date = [g0];
+    const ini = new Date(g0 * 86400000);
+    for (let a = ini.getUTCFullYear(), me = ini.getUTCMonth() + 1; ; me++) {
+      if (me > 11) { me = 0; a++; }
+      const g = giorno(`${a}-${String(me + 1).padStart(2, '0')}-01`);
+      if (g >= gOggi) break;
+      date.push(g);
+    }
+    const primaFoto = foto.length ? giorno(foto[0].d) : Infinity;
+    for (const g of date) {
+      if (g >= primaFoto) break;
+      const { q, m } = stato(g);
+      punti.push({ g, v: valoreAl(g, q), m, stima: true });
+    }
+    for (const f of foto) {
+      const g = giorno(f.d);
+      if (g >= gOggi) continue;
+      punti.push({ g, v: f.v, m: stato(g).m, stima: false });
+    }
+    punti.push({ g: gOggi, v: valoreOggi, m: stato(gOggi).m, stima: false });
+  } else {
+    for (const f of foto) if (giorno(f.d) < gOggi) punti.push({ g: giorno(f.d), v: f.v, m: f.c, stima: false });
+    if (punti.length) punti.push({ g: gOggi, v: valoreOggi, m: foto[foto.length - 1].c, stima: false });
+  }
+  return { punti, stimato: punti.some(p => p.stima) };
+}
+
+// Confronto tra le quote che risultano dagli ordini e quelle scritte nel portafoglio.
+export function controlloQuote(ordini, posizioni) {
+  const somma = {};
+  for (const o of ordini) somma[o.s] = (somma[o.s] || 0) + (o.t === 'A' ? o.n : -o.n);
+  const righe = posizioni.map(p => {
+    const dagliOrdini = somma[(p.nome || '').toUpperCase()] || 0;
+    delete somma[(p.nome || '').toUpperCase()];
+    return { nome: p.nome, ordini: dagliOrdini, portafoglio: p.quote || 0, ok: Math.abs(dagliOrdini - (p.quote || 0)) < 1e-6 };
+  });
+  for (const [s, n] of Object.entries(somma)) if (Math.abs(n) > 1e-9) righe.push({ nome: s, ordini: n, portafoglio: 0, ok: false });
+  return righe;
+}

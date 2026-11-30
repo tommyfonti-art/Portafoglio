@@ -98,3 +98,10 @@ nav button{max-width:140px}
 .barra3{height:8px;background:var(--scheda2);border-radius:4px;position:relative;margin:6px 0 4px}
 .barra3 div{height:100%;border-radius:4px}
 .barra3 i{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--giallo)}
+.grafico{width:100%;height:auto;display:block}
+.gr-linea{stroke:var(--linea);stroke-width:1}
+.gr-et{font:10px var(--f-testo);fill:var(--tenue)}
+.gr-valore{stroke:var(--accento);stroke-width:2.4;stroke-linejoin:round;stroke-linecap:round}
+.gr-messi{stroke:var(--tenue);stroke-width:1.8;stroke-dasharray:5 4;stroke-linejoin:round}
+.gr-legenda{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--tenue);margin:4px 0 0}
+.gr-legenda i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}

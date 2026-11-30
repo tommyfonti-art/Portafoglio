@@ -1,5 +1,6 @@
 import { firebaseConfig } from './firebase-config.js';
 import { riepilogo, calcolaAcquisti, nuovoPmc, simula, valorePos, caricoPos, CLASSI, PERCENTILI } from './calcoli.js';
+import { leggiOrdini, serieAndamento, controlloQuote, giorno, dataDa } from './storico.js';
 
 // ---------- Dati di partenza (modificabili tutti dal sito) ----------
 function classeDi(id) {
@@ -16,6 +17,8 @@ const statoVuoto = () => ({
   posizioni: [],
   liquidita: 0,
   storico: [],
+  ordini: [],
+  foto: [],
   impostazioni: { bollo: 0.2, anni: 30, versamentoMensile: 0, simulazioni: 3000, commissione: 0, inflazione: 2, versamentoCresce: false, ribilanciamento: 'versamenti', percentile: 50, costiExtra: [], aggiornato30: true, toltoQS5L: true },
   ultimaSim: null,
   prezziAggiornati: null
@@ -147,11 +150,25 @@ async function aggiornaPrezzi(bottone) {
   }
   // la data in alto è quella dei prezzi presi adesso da Borsa Italiana; quelli vecchi vengono segnati a parte
   if (quando) stato.prezziAggiornati = quando;
+  if (quando && !prezziVecchi().length) registraFoto();
   salva(); disegna();
   const vecchi = prezziVecchi().map(p => p.nome + ' (' + dataCorta(p.prezzoData) + ')');
   if (!quando) avviso('Borsa Italiana non risponde: restano i prezzi di prima. Controlla la connessione e riprova.', 5000);
   else if (vecchi.length) avviso('Prezzo non aggiornato per ' + vecchi.join(', ') + ': Borsa Italiana non ha risposto. Riprova tra poco o scrivilo a mano in Posizioni.', 6000);
   else avviso('Prezzi aggiornati');
+}
+
+// Una foto al giorno del valore e del costo: serve al grafico dell'andamento.
+function registraFoto() {
+  const v = stato.posizioni.reduce((t, p) => t + valorePos(p), 0);
+  if (!(v > 0)) return;
+  const d = new Date().toLocaleDateString('sv-SE');
+  const c = stato.posizioni.reduce((t, p) => t + caricoPos(p), 0);
+  const f = { d, v: Math.round(v * 100) / 100, c: Math.round(c * 100) / 100 };
+  if (!Array.isArray(stato.foto)) stato.foto = [];
+  const i = stato.foto.findIndex(x => x.d === d);
+  if (i >= 0) stato.foto[i] = f; else stato.foto.push(f);
+  stato.foto.sort((a, b) => a.d.localeCompare(b.d));
 }
 
 // ---------- Viste ----------
@@ -281,6 +298,54 @@ function ciambella(el, totale) {
     <text x="100" y="94" text-anchor="middle" class="centro-et">Totale</text>
     <text x="100" y="116" text-anchor="middle" class="centro-val">${euro(totale, 0)}</text></svg>`;
 }
+// Grafico dell'andamento: linea verde = valore degli ETF, linea grigia = soldi messi (acquisti meno vendite).
+function schedaAndamento() {
+  const oggi = new Date().toLocaleDateString('sv-SE');
+  const prezziOggi = {};
+  for (const p of stato.posizioni) if (p.prezzo > 0) prezziOggi[(p.nome || '').toUpperCase()] = p.prezzo;
+  const valoreOggi = stato.posizioni.reduce((t, p) => t + valorePos(p), 0);
+  const r = serieAndamento({ ordini: stato.ordini || [], foto: stato.foto || [], valoreOggi, prezziOggi, oggi });
+  if (r.punti.length < 2) return '';
+  const per = stato.impostazioni.graficoPeriodo || 'tutto';
+  let pt = r.punti;
+  if (per === 'anno') { const lim = giorno(oggi) - 365; const f = r.punti.filter(p => p.g >= lim); if (f.length >= 2) pt = f; }
+  const W = 340, H = 190, ml = 46, mr = 8, mt = 10, mb = 24;
+  const alto = Math.max(...pt.map(p => Math.max(p.v, p.m)), 1);
+  const basso = per === 'anno' ? Math.min(...pt.map(p => Math.min(p.v, p.m))) * 0.95 : 0;
+  const passo = (() => { const g = (alto - basso) / 4, e = Math.pow(10, Math.floor(Math.log10(g))), f = g / e; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * e; })();
+  const y0 = Math.floor(basso / passo) * passo, y1 = Math.ceil(alto / passo) * passo;
+  const g0 = pt[0].g, g1 = pt[pt.length - 1].g;
+  const X = g => ml + (g - g0) / Math.max(g1 - g0, 1) * (W - ml - mr);
+  const Y = v => mt + (1 - (v - y0) / Math.max(y1 - y0, 1)) * (H - mt - mb);
+  const linea = k => pt.map((p, i) => (i ? 'L' : 'M') + X(p.g).toFixed(1) + ' ' + Y(p[k]).toFixed(1)).join('');
+  const migliaia = v => v >= 1000 ? num(v / 1000, v % 1000 ? 1 : 0) + ' mila' : num(v, 0);
+  let griglia = '';
+  for (let v = y0; v <= y1 + 1e-6; v += passo) griglia += `<line x1="${ml}" x2="${W - mr}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" class="gr-linea"/><text x="${ml - 5}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end" class="gr-et">${migliaia(v)}</text>`;
+  const mesi = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'];
+  let asse = '';
+  const tick = per === 'anno' ? 3 : 12;
+  const d0 = new Date(g0 * 86400000);
+  for (let a = d0.getUTCFullYear(), m = d0.getUTCMonth(); ; m++) {
+    if (m > 11) { m -= 12; a++; }
+    const g = giorno(`${a}-${String(m + 1).padStart(2, '0')}-01`);
+    if (g > g1) break;
+    if (g < g0 || (tick === 12 ? m !== 0 : m % tick !== 0)) continue;
+    asse += `<text x="${X(g).toFixed(1)}" y="${H - 6}" text-anchor="middle" class="gr-et">${tick === 12 ? a : mesi[m] + ' ' + String(a).slice(2)}</text>`;
+  }
+  const ult = pt[pt.length - 1], gain = ult.v - ult.m;
+  return `<div class="scheda">
+    <h2>Andamento nel tempo</h2>
+    <svg viewBox="0 0 ${W} ${H}" class="grafico" role="img" aria-label="Valore degli ETF e soldi messi nel tempo">${griglia}${asse}
+      <path d="${linea('m')}" fill="none" class="gr-messi"/>
+      <path d="${linea('v')}" fill="none" class="gr-valore"/></svg>
+    <div class="gr-legenda"><span><i style="background:var(--accento)"></i>Valore degli ETF</span><span><i style="background:var(--tenue)"></i>Soldi messi</span></div>
+    <div class="scelta2"><button data-per="tutto" class="${per === 'tutto' ? 'attivo' : ''}">Da sempre</button><button data-per="anno" class="${per === 'anno' ? 'attivo' : ''}">Ultimo anno</button></div>
+    <div class="riga"><span>Soldi messi (acquisti meno vendite)</span><b>${euro(ult.m, 0)}</b></div>
+    <div class="riga"><span>Valore degli ETF oggi</span><b>${euro(ult.v, 0)}</b></div>
+    <div class="riga"><span>Differenza</span><b class="${segno(gain)}">${gain >= 0 ? '+' : ''}${euro(gain, 0)}</b></div>
+    ${r.stimato ? '<p class="tenue piccolo">Fino a oggi i valori sono una stima: tra un acquisto e l\'altro i prezzi sono ricostruiti dai tuoi ordini. Da ora ogni «Aggiorna prezzi» salva il valore vero del giorno.</p>' : ''}
+  </div>`;
+}
 function etichettaPerc(q) {
   return q === 50 ? 'mediano (1 su 2)' : q < 50 ? `pessimista (${q}° percentile)` : `ottimista (${q}° percentile)`;
 }
@@ -333,6 +398,7 @@ function vRiepilogo() {
     <button id="agg-prezzi" class="secondario">Aggiorna prezzi</button>
     <div class="tenue piccolo" style="text-align:center;margin-top:6px">${dataPrezzi()}</div>
   </div>
+  ${schedaAndamento()}
   ${schedaEquilibrio(r)}
   ${schedaAttesa()}
   <div class="scheda">
@@ -362,6 +428,7 @@ function vRiepilogo() {
   </div>`;
 }
 function aRiepilogo() {
+  document.querySelectorAll('[data-per]').forEach(b => b.onclick = () => { stato.impostazioni.graficoPeriodo = b.dataset.per; salva(); disegna(); });
   document.querySelectorAll('[data-eq]').forEach(b => b.onclick = () => { stato.impostazioni.equilibrioPerTipo = b.dataset.eq === 'tipo'; salva(); disegna(); });
   const ini = $('#inizia'); if (ini) { ini.onclick = () => { vista = 'posizioni'; disegna(); setTimeout(() => $('#nuovo-etf').scrollIntoView({ block: 'start' }), 50); }; return; }
   const sp = $('#sel-perc'); if (sp) sp.onchange = () => { stato.impostazioni.percentile = +sp.value; salva(); disegna(); };
@@ -702,6 +769,13 @@ function vAltro() {
     <p class="tenue piccolo">Totale altri costi: ${euro(imp.costiExtra.reduce((s, c) => s + (c.importo || 0) * (c.frequenza === 'mese' ? 12 : 1), 0))} l'anno. Entrano nei costi annui e nella simulazione.</p>
   </div>
   <div class="scheda">
+    <h2>Storico degli ordini</h2>
+    ${schedaOrdini()}
+    <button id="importa-ordini" class="secondario">Carica gli ordini da file</button>
+    <input id="file-ordini" type="file" accept=".csv,.txt,text/csv,text/plain" class="nascosto">
+    <p class="tenue piccolo">Serve per il grafico dell'andamento. Il file ha una riga per ordine: data, sigla, A o V (acquisto o vendita), quote, prezzo.</p>
+  </div>
+  <div class="scheda">
     <h2>Copia di sicurezza</h2>
     <button id="esporta" class="secondario">Scarica i dati</button>
     <button id="importa" class="secondario">Carica dati da file</button>
@@ -714,7 +788,28 @@ function vAltro() {
     <button id="azzera" class="pericolo">Cancella tutti i dati</button>
   </div>`;
 }
+function schedaOrdini() {
+  const o = stato.ordini || [];
+  if (!o.length) return '<p class="tenue piccolo">Nessun ordine caricato.</p>';
+  const righe = controlloQuote(o, stato.posizioni);
+  const brutte = righe.filter(x => !x.ok);
+  return `<p class="piccolo">${o.length} ordini, dal ${new Date(o[0].d).toLocaleDateString('it-IT')} al ${new Date(o[o.length - 1].d).toLocaleDateString('it-IT')}.</p>
+    <div class="tenue piccolo" style="margin-bottom:6px">Controllo: quote che risultano dagli ordini e quote nel portafoglio</div>
+    ${righe.map(x => `<div class="riga"><span>${esc(x.nome)}</span><span class="${x.ok ? 'positivo' : 'negativo'}">${num(x.ordini, 0)} dagli ordini · ${num(x.portafoglio, 0)} nel portafoglio ${x.ok ? '✓' : '✗'}</span></div>`).join('')}
+    ${brutte.length ? '<p class="negativo piccolo">Dove non coincidono, di solito mancano ordini più vecchi di quelli caricati. Il grafico usa comunque i valori veri di oggi.</p>' : ''}
+    <a href="#" id="togli-ordini" class="piccolo" style="color:var(--tenue)">togli lo storico degli ordini</a>`;
+}
 function aAltro() {
+  $('#importa-ordini').onclick = () => $('#file-ordini').click();
+  $('#file-ordini').onchange = async e => {
+    try {
+      const { ordini, scartate } = leggiOrdini(await e.target.files[0].text());
+      if (!ordini.length) { avviso('Nel file non trovo ordini'); return; }
+      stato.ordini = ordini; salva(); disegna();
+      avviso(`Caricati ${ordini.length} ordini` + (scartate.length ? `, ${scartate.length} righe non lette` : ''), 4000);
+    } catch { avviso('File non valido'); }
+  };
+  const to = $('#togli-ordini'); if (to) to.onclick = e => { e.preventDefault(); if (!confirm('Togliere lo storico degli ordini?')) return; stato.ordini = []; salva(); disegna(); };
   document.querySelectorAll('.elimina-vers').forEach(a => a.onclick = e => {
     e.preventDefault();
     if (!confirm('Eliminare questa riga dal registro?')) return;
