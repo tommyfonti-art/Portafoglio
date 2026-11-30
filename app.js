@@ -33,7 +33,9 @@ let ultimaSimulazione = null;
 let apriPosizione = null;
 
 // ---------- Formattazione ----------
-const euro = (x, dec = 2) => (x ?? 0).toLocaleString('it-IT', { style: 'currency', currency: 'EUR', minimumFractionDigits: dec, maximumFractionDigits: dec });
+// Con l'occhio chiuso le cifre in euro diventano pallini (le percentuali restano).
+const cifreNascoste = () => !!stato.impostazioni?.nascondiCifre;
+const euro = (x, dec = 2) => cifreNascoste() ? '•••• €' : (x ?? 0).toLocaleString('it-IT', { style: 'currency', currency: 'EUR', minimumFractionDigits: dec, maximumFractionDigits: dec });
 const pct = (x, dec = 1) => ((x ?? 0) * 100).toLocaleString('it-IT', { minimumFractionDigits: dec, maximumFractionDigits: dec }) + '%';
 const num = (x, dec = 2) => (x ?? 0).toLocaleString('it-IT', { minimumFractionDigits: dec, maximumFractionDigits: dec });
 const segno = x => x > 0.005 ? 'positivo' : x < -0.005 ? 'negativo' : '';
@@ -195,7 +197,12 @@ function festeggiaTraguardo() {
 }
 
 // ---------- Viste ----------
+const OCCHIO_APERTO = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const OCCHIO_CHIUSO = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.5 10.5 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.8 8.5 2 12 2 12s3.6 7 10 7a9.8 9.8 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
 function disegna() {
+  const oc = $('#occhio-cifre');
+  if (oc) { oc.innerHTML = cifreNascoste() ? OCCHIO_CHIUSO : OCCHIO_APERTO; oc.setAttribute('aria-label', cifreNascoste() ? 'Mostra le cifre' : 'Nascondi le cifre');
+    oc.onclick = () => { stato.impostazioni.nascondiCifre = !cifreNascoste(); salva(); disegna(); }; }
   const titoli = { riepilogo: 'Riepilogo', versamento: 'Versamento', posizioni: 'Posizioni', simulazione: 'Simulazione', altro: 'Altro' };
   $('#titolo').textContent = titoli[vista];
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('attivo', b.dataset.vista === vista));
@@ -346,7 +353,7 @@ function schedaAndamento() {
   const X = g => ml + (g - g0) / Math.max(g1 - g0, 1) * (W - ml - mr);
   const Y = v => mt + (1 - (v - y0) / Math.max(y1 - y0, 1)) * (H - mt - mb);
   const linea = k => pt.map((p, i) => (i ? 'L' : 'M') + X(p.g).toFixed(1) + ' ' + Y(p[k]).toFixed(1)).join('');
-  const migliaia = v => v >= 1000 ? num(v / 1000, v % 1000 ? 1 : 0) + ' mila' : num(v, 0);
+  const migliaia = v => cifreNascoste() ? '' : v >= 1000 ? num(v / 1000, v % 1000 ? 1 : 0) + ' mila' : num(v, 0);
   let griglia = '';
   for (let v = y0; v <= y1 + 1e-6; v += passo) griglia += `<line x1="${ml}" x2="${W - mr}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" class="gr-linea"/><text x="${ml - 5}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end" class="gr-et">${migliaia(v)}</text>`;
   const mesi = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'];
@@ -369,12 +376,12 @@ function schedaAndamento() {
     if (i < 0) break;
     const a = pt[i - 1], b = pt[i];
     const g = a && b.v !== a.v ? a.g + (t - a.v) / (b.v - a.v) * (b.g - a.g) : b.g;
-    stelle += `<path d="${stella(X(g), Y(t), 8)}" class="gr-stella"/><text x="${Math.min(X(g), W - mr).toFixed(1)}" y="${(Y(t) + (X(g) > W - 40 ? 22 : -12)).toFixed(1)}" text-anchor="${X(g) > W - 40 ? 'end' : 'middle'}" class="gr-et-stella">${t / 1000} mila</text>`;
+    stelle += `<path d="${stella(X(g), Y(t), 8)}" class="gr-stella"/><text x="${Math.min(X(g), W - mr).toFixed(1)}" y="${(Y(t) + (X(g) > W - 40 ? 22 : -12)).toFixed(1)}" text-anchor="${X(g) > W - 40 ? 'end' : 'middle'}" class="gr-et-stella">${cifreNascoste() ? '★' : t / 1000 + ' mila'}</text>`;
   }
-  const lineaProssimo = prossimo && prossimo <= alto ? `<line x1="${ml}" x2="${W - mr}" y1="${Y(prossimo).toFixed(1)}" y2="${Y(prossimo).toFixed(1)}" class="gr-traguardo"/><text x="${W - mr}" y="${(Y(prossimo) - 4).toFixed(1)}" text-anchor="end" class="gr-et-stella">traguardo ${prossimo / 1000} mila</text>` : '';
+  const lineaProssimo = prossimo && prossimo <= alto ? `<line x1="${ml}" x2="${W - mr}" y1="${Y(prossimo).toFixed(1)}" y2="${Y(prossimo).toFixed(1)}" class="gr-traguardo"/><text x="${W - mr}" y="${(Y(prossimo) - 4).toFixed(1)}" text-anchor="end" class="gr-et-stella">${cifreNascoste() ? 'prossimo traguardo' : 'traguardo ' + prossimo / 1000 + ' mila'}</text>` : '';
   const giaRaggiunti = TRAGUARDI.filter(t => t <= valoreAdesso);
   const pezzoTraguardo = prossimo ? (() => { const prima = giaRaggiunti.length ? giaRaggiunti[giaRaggiunti.length - 1] : 0, f = Math.min(1, Math.max(0, (valoreAdesso - prima) / (prossimo - prima)));
-    return `<div class="traguardo"><div class="r3"><span>Prossimo traguardo: <b>${euro(prossimo, 0)}</b></span><span class="tenue">mancano ${euro(prossimo - valoreAdesso, 0)}</span></div><div class="barra3"><div style="width:${(f * 100).toFixed(1)}%;background:var(--giallo)"></div></div>${giaRaggiunti.length ? `<div class="tenue piccolo">Traguardi raggiunti: ${giaRaggiunti.map(t => '★ ' + t / 1000 + ' mila').join(' · ')}</div>` : ''}</div>`; })() : '';
+    return `<div class="traguardo"><div class="r3"><span>Prossimo traguardo: <b>${euro(prossimo, 0)}</b></span><span class="tenue">mancano ${euro(prossimo - valoreAdesso, 0)}</span></div><div class="barra3"><div style="width:${(f * 100).toFixed(1)}%;background:var(--giallo)"></div></div>${giaRaggiunti.length ? `<div class="tenue piccolo">Traguardi raggiunti: ${cifreNascoste() ? giaRaggiunti.map(() => '★').join(' ') : giaRaggiunti.map(t => '★ ' + t / 1000 + ' mila').join(' · ')}</div>` : ''}</div>`; })() : '';
   const vers = (stato.bonifici || []).reduce((t, b) => t + Math.max(b.e, 0), 0), tolti = -(stato.bonifici || []).reduce((t, b) => t + Math.min(b.e, 0), 0);
   return `<div class="scheda">
     <h2>Andamento nel tempo</h2>

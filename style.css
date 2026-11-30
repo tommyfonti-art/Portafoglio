@@ -113,3 +113,5 @@ input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0}
 .gr-et-stella{font:600 10px var(--f-testo);fill:var(--giallo)}
 .gr-traguardo{stroke:var(--giallo);stroke-width:1.4;stroke-dasharray:3 4}
 .traguardo{margin:10px 0 2px}.traguardo .r3{display:flex;justify-content:space-between;font-size:14px;margin-bottom:6px}
+.testa-destra{display:flex;align-items:center;gap:6px}
+.occhio-cifre{background:none;border:0;padding:6px;margin:0;color:var(--accento);display:flex;align-items:center;width:auto}
