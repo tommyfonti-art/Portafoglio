@@ -113,3 +113,32 @@ export function controlloQuote(ordini, posizioni) {
   for (const [s, n] of Object.entries(somma)) if (Math.abs(n) > 1e-9) righe.push({ nome: s, ordini: n, portafoglio: 0, ok: false });
   return righe;
 }
+
+// Vendite fatte: per ognuna incasso, guadagno sul prezzo medio di carico e tasse stimate.
+// Regole italiane semplificate: guadagni degli ETF tassati sempre (26%, 12,5% per i titoli di Stato);
+// le perdite vanno nello «zainetto» e si possono usare solo contro i guadagni degli ETC (oro, leva), non degli ETF.
+const ETC = new Set(['WGLD', 'SGLD', 'QS5L']);
+const STATO = new Set(['EM710', 'US1', 'EMI', 'GGOV']);
+export function venditeDaOrdini(ordini, aliquote = {}) {
+  const { serie, anomali } = costruisciPrezzi(ordini, {}, 0);
+  const quote = {}, carico = {}, vendite = [];
+  let zainetto = 0;
+  for (const o of ordini) {
+    const g = giorno(o.d);
+    const stimato = !(o.p > 0) || anomali.has(o);
+    const p = stimato ? (prezzoAl(serie[o.s], g) ?? 0) : o.p;
+    const q = quote[o.s] || 0, c = carico[o.s] || 0;
+    if (o.t === 'A') { quote[o.s] = q + o.n; carico[o.s] = c + o.n * p; continue; }
+    const pmc = q > 0 ? c / q : p;
+    const incasso = o.n * p, guadagno = (p - pmc) * o.n;
+    const etc = ETC.has(o.s);
+    const aliq = (aliquote[o.s] ?? (STATO.has(o.s) ? 12.5 : 26)) / 100;
+    let imponibile = 0;
+    if (guadagno < 0) zainetto += -guadagno;
+    else if (etc) { const usato = Math.min(zainetto, guadagno); zainetto -= usato; imponibile = guadagno - usato; }
+    else imponibile = guadagno;
+    vendite.push({ d: o.d, s: o.s, n: o.n, p, stimato, incasso, guadagno, tasse: imponibile * aliq });
+    quote[o.s] = q - o.n; carico[o.s] = q - o.n > 1e-9 ? pmc * (q - o.n) : 0;
+  }
+  return { vendite, zainetto };
+}

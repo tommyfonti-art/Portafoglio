@@ -1,6 +1,6 @@
 import { firebaseConfig } from './firebase-config.js';
 import { riepilogo, calcolaAcquisti, nuovoPmc, simula, valorePos, caricoPos, CLASSI, PERCENTILI } from './calcoli.js';
-import { leggiOrdini, serieAndamento, controlloQuote, giorno, dataDa } from './storico.js';
+import { leggiOrdini, serieAndamento, controlloQuote, venditeDaOrdini, giorno, dataDa } from './storico.js';
 
 // ---------- Dati di partenza (modificabili tutti dal sito) ----------
 function classeDi(id) {
@@ -340,10 +340,40 @@ function schedaAndamento() {
       <path d="${linea('v')}" fill="none" class="gr-valore"/></svg>
     <div class="gr-legenda"><span><i style="background:var(--accento)"></i>Valore degli ETF</span><span><i style="background:var(--tenue)"></i>Soldi messi</span></div>
     <div class="scelta2"><button data-per="tutto" class="${per === 'tutto' ? 'attivo' : ''}">Da sempre</button><button data-per="anno" class="${per === 'anno' ? 'attivo' : ''}">Ultimo anno</button></div>
-    <div class="riga"><span>Soldi messi (acquisti meno vendite)</span><b>${euro(ult.m, 0)}</b></div>
+    <div class="riga"><span>Soldi messi di tasca tua (acquisti meno vendite)</span><b>${euro(ult.m, 0)}</b></div>
     <div class="riga"><span>Valore degli ETF oggi</span><b>${euro(ult.v, 0)}</b></div>
     <div class="riga"><span>Differenza</span><b class="${segno(gain)}">${gain >= 0 ? '+' : ''}${euro(gain, 0)}</b></div>
     ${r.stimato ? '<p class="tenue piccolo">Fino a oggi i valori sono una stima: tra un acquisto e l\'altro i prezzi sono ricostruiti dai tuoi ordini. Da ora ogni «Aggiorna prezzi» salva il valore vero del giorno.</p>' : ''}
+  </div>`;
+}
+// Vendite: dagli ordini caricati, più quelle registrate nell'app dopo l'ultimo ordine.
+function schedaVendite() {
+  const ord = stato.ordini || [];
+  const aliq = {}; for (const p of stato.posizioni) aliq[(p.nome || '').toUpperCase()] = p.aliquota;
+  const { vendite, zainetto } = venditeDaOrdini(ord, aliq);
+  const ultimo = ord.length ? ord[ord.length - 1].d : '';
+  for (const v of stato.storico || []) {
+    if (v.tipo !== 'vendita') continue;
+    const d = new Date(v.data).toLocaleDateString('sv-SE');
+    if (d <= ultimo) continue;
+    vendite.push({ d, s: (v.nome || '').toUpperCase(), n: v.quote, p: v.prezzo, stimato: false, incasso: v.quote * v.prezzo, guadagno: v.guadagno || 0, tasse: v.tasse || 0 });
+  }
+  if (!vendite.length) return '';
+  const tot = k => vendite.reduce((t, v) => t + v[k], 0);
+  const inc = tot('incasso'), gua = tot('guadagno'), tas = tot('tasse');
+  const aperta = !!stato.impostazioni.venditeAperte;
+  return `<div class="scheda">
+    <h2>Vendite</h2>
+    <div class="riga"><span>Incassato vendendo</span><b>${euro(inc, 0)}</b></div>
+    <div class="riga"><span>Guadagno sulle vendite</span><b class="${segno(gua)}">${gua >= 0 ? '+' : ''}${euro(gua, 0)}</b></div>
+    <div class="riga"><span>Tasse pagate (stima)</span><b class="negativo">${euro(tas, 0)}</b></div>
+    <div class="riga"><span>Guadagno netto incassato</span><b class="${segno(gua - tas)}">${gua - tas >= 0 ? '+' : ''}${euro(gua - tas, 0)}</b></div>
+    ${zainetto > 0.5 ? `<div class="riga"><span>Perdite da recuperare (zainetto)</span><b>${euro(zainetto, 0)}</b></div>` : ''}
+    <button id="vendite-elenco" class="secondario">${aperta ? 'Nascondi' : 'Mostra'} le ${vendite.length} vendite</button>
+    ${aperta ? vendite.slice().reverse().map(v => `<div class="riga" style="display:block">
+      <div style="display:flex;justify-content:space-between"><span class="nome">${new Date(v.d).toLocaleDateString('it-IT')} · ${num(v.n, 0)} ${esc(v.s)}</span><b>${euro(v.incasso)}</b></div>
+      <div class="tenue piccolo" style="display:flex;justify-content:space-between"><span>a ${num(v.p, 2)} €${v.stimato ? ' (prezzo stimato)' : ''}</span><span><span class="${segno(v.guadagno)}">${v.guadagno >= 0 ? '+' : ''}${euro(v.guadagno)}</span> · tasse ${euro(v.tasse)}</span></div></div>`).join('') : ''}
+    <p class="tenue piccolo">Calcolato dai tuoi ordini con il prezzo medio di carico: è una stima. Le tasse vere le trovi nel rendiconto fiscale di Directa. Le perdite degli ETF non si possono scalare dai guadagni degli ETF, solo da quelli di ETC come l'oro.</p>
   </div>`;
 }
 function etichettaPerc(q) {
@@ -399,6 +429,7 @@ function vRiepilogo() {
     <div class="tenue piccolo" style="text-align:center;margin-top:6px">${dataPrezzi()}</div>
   </div>
   ${schedaAndamento()}
+  ${schedaVendite()}
   ${schedaEquilibrio(r)}
   ${schedaAttesa()}
   <div class="scheda">
@@ -428,6 +459,7 @@ function vRiepilogo() {
   </div>`;
 }
 function aRiepilogo() {
+  const ve = $('#vendite-elenco'); if (ve) ve.onclick = () => { stato.impostazioni.venditeAperte = !stato.impostazioni.venditeAperte; salva(); disegna(); };
   document.querySelectorAll('[data-per]').forEach(b => b.onclick = () => { stato.impostazioni.graficoPeriodo = b.dataset.per; salva(); disegna(); });
   document.querySelectorAll('[data-eq]').forEach(b => b.onclick = () => { stato.impostazioni.equilibrioPerTipo = b.dataset.eq === 'tipo'; salva(); disegna(); });
   const ini = $('#inizia'); if (ini) { ini.onclick = () => { vista = 'posizioni'; disegna(); setTimeout(() => $('#nuovo-etf').scrollIntoView({ block: 'start' }), 50); }; return; }
