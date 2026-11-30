@@ -339,7 +339,7 @@ function schedaAndamento() {
   const per = stato.impostazioni.graficoPeriodo || 'tutto';
   let pt = r.punti;
   if (per === 'anno') { const lim = giorno(oggi) - 365; const f = r.punti.filter(p => p.g >= lim); if (f.length >= 2) pt = f; }
-  const W = 340, H = 190, ml = 46, mr = 8, mt = 10, mb = 24;
+  const W = 340, H = 200, ml = 46, mr = 8, mt = 22, mb = 24;
   // Traguardi: 20, 25, 30, 40, 50 mila, poi 75, 100 mila e così via
   const TRAGUARDI = [20000, 25000, 30000, 40000, 50000, 75000, 100000, 150000, 200000, 250000, 300000, 400000, 500000, 750000, 1000000];
   const valoreAdesso = r.punti[r.punti.length - 1].v;
