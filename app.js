@@ -256,7 +256,7 @@ function schedaEquilibrio(r) {
       const d = x.ora - x.obi;
       return `<div class="riga voce-eq"><span class="nome-eq"><i class="pallino" style="background:${x.colore}"></i>${esc(x.nome)}</span>
         <span class="destra"><span class="perc-grande">${pct(x.ora)}</span>
-        <span class="piccolo">${x.liq ? '<span class="tenue">non investita</span>' : `<span class="tenue">obiettivo ${pct(x.obi, 0)}</span> · <span class="${Math.abs(d) < 0.0005 ? '' : segno(d * 100)}">${d >= 0 ? '+' : ''}${pct(d)}</span>`}</span></span></div>`;
+        <span class="piccolo">${x.liq ? '<span class="tenue">non investita</span>' : `<span class="tenue">obiettivo ${pct(x.obi, 0)}</span> · <span class="${Math.abs(d) < 0.0005 ? '' : segno(d * 100)}">dall'obiettivo ${d >= 0 ? '+' : ''}${pct(d)}</span>`}</span></span></div>`;
     }).join('')}
     ${prossimo}
   </div>`;
@@ -344,14 +344,14 @@ function vRiepilogo() {
       return `<div class="riga tocca pos3" data-id="${p.id}">
         <div class="pos3-perc">${num(peso * 100, peso < 0.1 ? 1 : 0)}%</div>
         <div class="pos3-corpo">
-          <div class="r3"><span class="nome">${esc(p.nome)} <span class="tenue">›</span></span><span><span class="pos3-val">${euro(v, 0)}</span>${c > 0 ? ` <span class="piccolo ${segno(g)}">${g >= 0 ? '+' : ''}${pct(g / c, 1)}</span>` : ''}</span></div>
+          <div class="r3"><span class="nome">${esc(p.nome)} <span class="tenue">›</span></span><span><span class="pos3-val">${euro(v, 0)}</span>${c > 0 ? ` <span class="piccolo ${segno(g)}">${g >= 0 ? 'guadagno +' : 'perdita '}${pct(g / c, 1)}</span>` : ''}</span></div>
           <div class="barra3"><div style="width:${Math.min(peso * 100, 100)}%;background:${col}"></div><i style="left:${Math.min(obi * 100, 100)}%"></i></div>
-          <div class="r3 tenue piccolo"><span>obiettivo ${num(obi * 100, 0)}% · ${num(p.quote, 0)} quote</span><span class="${Math.abs(scost) < 0.0005 ? '' : segno(scost * 100)}">${scost >= 0 ? '+' : ''}${pct(scost)}</span></div>
+          <div class="r3 tenue piccolo"><span>obiettivo ${num(obi * 100, 0)}% · ${num(p.quote, 0)} quote</span><span class="${Math.abs(scost) < 0.0005 ? '' : segno(scost * 100)}">dall'obiettivo ${scost >= 0 ? '+' : ''}${pct(scost)}</span></div>
         </div>
       </div>`;
     }).join('')}
   </div>
-  <p class="tenue piccolo" style="text-align:center">Numero grande e barra: peso attuale · linea gialla: obiettivo<br>Tocca un ETF per cambiare obiettivo, quote o venderlo</p>
+  <p class="tenue piccolo" style="text-align:center">Numero grande e barra: peso attuale · linea gialla: obiettivo<br>«Guadagno» è rispetto a quanto hai pagato · «dall'obiettivo» è la distanza dal peso previsto<br>Tocca un ETF per cambiare obiettivo, quote o venderlo</p>
   <div class="scheda">
     <h2>Costi annui</h2>
     <div class="riga"><span>Bollo (${num(stato.impostazioni.bollo, 2)}%)</span><b>${euro(r.bollo)}</b></div>
