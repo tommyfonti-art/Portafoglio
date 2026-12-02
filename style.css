@@ -118,3 +118,14 @@ input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0}
 .riq{align-items:center}.frecce{display:flex;gap:6px}
 .frecce button{width:40px;height:36px;border-radius:10px;border:1px solid var(--linea);background:var(--scheda2);color:var(--accento);font-size:18px;padding:0;margin:0}
 .frecce button:disabled{opacity:.3}
+
+/* iPad e Mac (2 dicembre): tutto più grande; da 1100 px la pagina usa più spazio e il riepilogo va su due colonne */
+@media (min-width:760px){ header, main{zoom:1.12} nav{zoom:1.12} }
+@media (min-width:1100px){
+  main,header{max-width:1120px}
+  nav{width:760px}
+  main[data-vista="riepilogo"]{columns:2;column-gap:20px}
+  main[data-vista="riepilogo"] > *{break-inside:avoid}
+  main[data-vista="riepilogo"] > .scheda:first-child{margin-top:12px}
+  main:not([data-vista="riepilogo"]){max-width:820px}
+}

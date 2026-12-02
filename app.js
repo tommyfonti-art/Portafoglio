@@ -207,6 +207,7 @@ function disegna() {
   $('#titolo').textContent = titoli[vista];
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('attivo', b.dataset.vista === vista));
   const c = $('#contenuto');
+  c.dataset.vista = vista; // per l'impaginazione su iPad e Mac
   c.innerHTML = ({ riepilogo: vRiepilogo, versamento: vVersamento, posizioni: vPosizioni, simulazione: vSimulazione, altro: vAltro })[vista]();
   ({ riepilogo: aRiepilogo, versamento: aVersamento, posizioni: aPosizioni, simulazione: aSimulazione, altro: aAltro })[vista]?.();
 }
