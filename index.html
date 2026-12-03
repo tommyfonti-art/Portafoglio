@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="it">
 <head>
-<meta name="versione-app" content="2026-11-30i">
+<meta name="versione-app" content="2026-12-03a">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#F4F1EA">
@@ -65,7 +65,7 @@
       .then(function(r){ return r.ok ? r.text() : ''; })
       .then(function(t){
         inCorso = false;
-        var m = t && t.match(/<meta name="versione-app" content="([^"]+)"/);
+        var m = t && t.match(/<meta name="versione-app" content="2026-12-03a"]+)"/);
         if (!m || m[1] === mia) return;
         var chiave = 'agg_' + m[1];
         try { if (sessionStorage.getItem(chiave)) return; sessionStorage.setItem(chiave, '1'); } catch(e) {}

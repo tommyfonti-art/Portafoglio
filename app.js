@@ -999,7 +999,17 @@ function aAltro() {
 // ---------- Avvio ----------
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => { vista = b.dataset.vista; window.scrollTo(0, 0); disegna(); });
 
-function mostraApp() { if (stato.impostazioni.traguardo == null && stato.posizioni.length) festeggiaTraguardo(); $('#accesso').classList.add('nascosto'); $('#app').classList.remove('nascosto'); disegna(); }
+// Aggiornamento prezzi da solo: all'apertura e quando si torna sull'app, se l'ultimo è di più di 10 minuti fa.
+let aggiornoDaSolo = false;
+async function aggiornaDaSolo() {
+  if (aggiornoDaSolo || !stato.posizioni.some(p => p.isin && p.quote > 0)) return;
+  const ultimo = stato.prezziAggiornati ? new Date(stato.prezziAggiornati).getTime() : 0;
+  if (Date.now() - ultimo < 10 * 60 * 1000) return;
+  aggiornoDaSolo = true;
+  try { await aggiornaPrezzi($('#agg-prezzi')); } finally { aggiornoDaSolo = false; }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !$('#app').classList.contains('nascosto')) aggiornaDaSolo(); });
+function mostraApp() { setTimeout(aggiornaDaSolo, 300); if (stato.impostazioni.traguardo == null && stato.posizioni.length) festeggiaTraguardo(); $('#accesso').classList.add('nascosto'); $('#app').classList.remove('nascosto'); disegna(); }
 
 async function avvia() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
